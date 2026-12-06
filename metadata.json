@@ -1,0 +1,6 @@
+{
+  "name": "PJOK Studio - Motion Graphic & Ujian Kelas X",
+  "description": "Media pembelajaran motion graphic interaktif (non-MP4), kuis cepat, dan simulasi ujian 40 soal PJOK Kelas X/E Kurikulum Merdeka 2026-2027 sesuai kisi-kisi.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

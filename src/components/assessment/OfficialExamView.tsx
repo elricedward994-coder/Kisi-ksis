@@ -12,19 +12,40 @@ import {
 import {
   EXAM_QUESTIONS,
   KISI_KISI_META,
+  QuestionType,
   TOPIC_LABELS,
-  TopicDomain,
 } from '../../data/pjokData';
+import {
+  SEJARAH_META,
+  SEJARAH_QUESTIONS,
+  SEJARAH_TOPIC_LABELS,
+} from '../../data/sejarahData';
 import { ChestPassDiagram, StartMediumDiagram } from '../diagrams/QuestionDiagrams';
 import { soundFx } from '../../utils/soundFx';
+import { SubjectId } from '../motion/MotionVideoPlayer';
 
 interface OfficialExamViewProps {
+  subject: SubjectId;
   initialQuestionId?: number | null;
   onClearInitialQuestion?: () => void;
   onOpenVideoChapter: (chapterIndex: number) => void;
 }
 
-const STORAGE_KEY = 'pjok_exam_state_v1';
+interface GenericExamQuestion {
+  id: number;
+  type: QuestionType;
+  topic: string;
+  topicLabel: string;
+  cognitiveLevel: string;
+  indicator: string;
+  chapterIndex: number;
+  prompt: string;
+  visualAid?: 'chest_pass' | 'start_medium' | 'imt_formula';
+  options: string[];
+  correctAnswers: number[];
+  explanation: string;
+}
+
 const OPTION_LETTERS = ['A', 'B', 'C', 'D', 'E'];
 
 function areExactEqual(a: number[] | undefined, b: number[]): boolean {
@@ -35,13 +56,19 @@ function areExactEqual(a: number[] | undefined, b: number[]): boolean {
 }
 
 export const OfficialExamView: React.FC<OfficialExamViewProps> = ({
+  subject,
   initialQuestionId,
   onClearInitialQuestion,
   onOpenVideoChapter,
 }) => {
+  const storageKey = subject === 'sejarah' ? 'sejarah_exam_state_v1' : 'pjok_exam_state_v1';
+  const questions: GenericExamQuestion[] = subject === 'sejarah' ? SEJARAH_QUESTIONS : EXAM_QUESTIONS;
+  const meta = subject === 'sejarah' ? SEJARAH_META : KISI_KISI_META;
+  const topicLabels: Record<string, string> = subject === 'sejarah' ? SEJARAH_TOPIC_LABELS : TOPIC_LABELS;
+
   const [status, setStatus] = useState<'intro' | 'running' | 'submitted'>(() => {
     try {
-      const saved = localStorage.getItem(STORAGE_KEY);
+      const saved = localStorage.getItem(storageKey);
       if (saved) {
         const parsed = JSON.parse(saved);
         if (parsed.status === 'running' || parsed.status === 'submitted') return parsed.status;
@@ -53,11 +80,11 @@ export const OfficialExamView: React.FC<OfficialExamViewProps> = ({
   });
 
   const [currentIdx, setCurrentIdx] = useState<number>(() => {
-    if (initialQuestionId && initialQuestionId >= 1 && initialQuestionId <= 40) {
+    if (initialQuestionId && initialQuestionId >= 1 && initialQuestionId <= questions.length) {
       return initialQuestionId - 1;
     }
     try {
-      const saved = localStorage.getItem(STORAGE_KEY);
+      const saved = localStorage.getItem(storageKey);
       if (saved) return JSON.parse(saved).currentIdx ?? 0;
     } catch {
       // ignore
@@ -67,7 +94,7 @@ export const OfficialExamView: React.FC<OfficialExamViewProps> = ({
 
   const [answers, setAnswers] = useState<Record<number, number[]>>(() => {
     try {
-      const saved = localStorage.getItem(STORAGE_KEY);
+      const saved = localStorage.getItem(storageKey);
       if (saved) return JSON.parse(saved).answers ?? {};
     } catch {
       // ignore
@@ -77,7 +104,7 @@ export const OfficialExamView: React.FC<OfficialExamViewProps> = ({
 
   const [flagged, setFlagged] = useState<number[]>(() => {
     try {
-      const saved = localStorage.getItem(STORAGE_KEY);
+      const saved = localStorage.getItem(storageKey);
       if (saved) return JSON.parse(saved).flagged ?? [];
     } catch {
       // ignore
@@ -87,39 +114,39 @@ export const OfficialExamView: React.FC<OfficialExamViewProps> = ({
 
   const [secondsLeft, setSecondsLeft] = useState<number>(() => {
     try {
-      const saved = localStorage.getItem(STORAGE_KEY);
+      const saved = localStorage.getItem(storageKey);
       if (saved && typeof JSON.parse(saved).secondsLeft === 'number') {
         return JSON.parse(saved).secondsLeft;
       }
     } catch {
       // ignore
     }
-    return KISI_KISI_META.alokasiWaktuMenit * 60;
+    return meta.alokasiWaktuMenit * 60;
   });
 
   const [showConfirmModal, setShowConfirmModal] = useState(false);
   const [showMobileSheet, setShowMobileSheet] = useState(false);
 
   useEffect(() => {
-    if (initialQuestionId && initialQuestionId >= 1 && initialQuestionId <= 40) {
+    if (initialQuestionId && initialQuestionId >= 1 && initialQuestionId <= questions.length) {
       if (status === 'intro') {
         setStatus('running');
       }
       setCurrentIdx(initialQuestionId - 1);
       onClearInitialQuestion?.();
     }
-  }, [initialQuestionId, status, onClearInitialQuestion]);
+  }, [initialQuestionId, questions.length, status, onClearInitialQuestion]);
 
   useEffect(() => {
     try {
       localStorage.setItem(
-        STORAGE_KEY,
+        storageKey,
         JSON.stringify({ status, currentIdx, answers, flagged, secondsLeft })
       );
     } catch {
       // ignore
     }
-  }, [status, currentIdx, answers, flagged, secondsLeft]);
+  }, [storageKey, status, currentIdx, answers, flagged, secondsLeft]);
 
   useEffect(() => {
     if (status !== 'running') return;
@@ -135,10 +162,10 @@ export const OfficialExamView: React.FC<OfficialExamViewProps> = ({
     return () => window.clearInterval(timer);
   }, [status]);
 
-  const currentQuestion = EXAM_QUESTIONS[currentIdx];
+  const currentQuestion = questions[currentIdx] || questions[0];
   const answeredCount = useMemo(
-    () => EXAM_QUESTIONS.filter((q) => (answers[q.id]?.length ?? 0) > 0).length,
-    [answers]
+    () => questions.filter((q) => (answers[q.id]?.length ?? 0) > 0).length,
+    [questions, answers]
   );
 
   const handleStartExam = () => {
@@ -146,7 +173,7 @@ export const OfficialExamView: React.FC<OfficialExamViewProps> = ({
     setCurrentIdx(0);
     setAnswers({});
     setFlagged([]);
-    setSecondsLeft(KISI_KISI_META.alokasiWaktuMenit * 60);
+    setSecondsLeft(meta.alokasiWaktuMenit * 60);
     soundFx.playKineticPop(1);
   };
 
@@ -182,13 +209,21 @@ export const OfficialExamView: React.FC<OfficialExamViewProps> = ({
     return `${String(hrs).padStart(2, '0')}:${String(mins).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
   };
 
+  const navGroups =
+    subject === 'sejarah'
+      ? [
+          { title: 'Bagian 1 (Nomor 1–20)', slice: questions.slice(0, 20) },
+          { title: 'Bagian 2 (Nomor 21–40)', slice: questions.slice(20, 40) },
+        ]
+      : [
+          { title: 'Pilihan Ganda (1–20)', slice: questions.slice(0, 20) },
+          { title: 'Benar / Salah (21–30)', slice: questions.slice(20, 30) },
+          { title: 'PG Kompleks (31–40)', slice: questions.slice(30, 40) },
+        ];
+
   const renderNumberGroups = (onSelectJump: () => void) => (
     <div className="space-y-4">
-      {[
-        { title: 'Pilihan Ganda (1–20)', slice: EXAM_QUESTIONS.slice(0, 20) },
-        { title: 'Benar / Salah (21–30)', slice: EXAM_QUESTIONS.slice(20, 30) },
-        { title: 'PG Kompleks (31–40)', slice: EXAM_QUESTIONS.slice(30, 40) },
-      ].map((group) => (
+      {navGroups.map((group) => (
         <div key={group.title}>
           <div className="mb-2 text-xs font-semibold text-slate-600">{group.title}</div>
           <div className="grid grid-cols-5 gap-2">
@@ -231,13 +266,13 @@ export const OfficialExamView: React.FC<OfficialExamViewProps> = ({
       <div className="mx-auto max-w-4xl rounded-2xl border border-slate-200 bg-white p-5 sm:p-8">
         <div className="border-b border-slate-100 pb-5">
           <div className="text-xs font-medium text-slate-500">
-            {KISI_KISI_META.jenisSekolah} · {KISI_KISI_META.kurikulum} · TP {KISI_KISI_META.tahunPelajaran}
+            {meta.jenisSekolah} · {meta.kurikulum} · TP {meta.tahunPelajaran}
           </div>
           <h2 className="mt-1 font-display text-xl font-bold text-slate-900 sm:text-2xl">
-            Simulasi Ujian Resmi PJOK Kelas {KISI_KISI_META.kelasFase}
+            Simulasi Ujian {meta.mataPelajaran} Kelas {meta.kelasFase}
           </h2>
           <p className="mt-2 text-sm leading-relaxed text-slate-600">
-            Seluruh 40 butir soal disusun satu-per-satu mengikuti Nomor Soal, Kompetensi, Level Kognitif, dan Indikator Soal pada dokumen Kisi-Kisi Penulisan Soal.
+            Seluruh 40 butir soal disusun satu-per-satu mengikuti setiap indikator pada dokumen Kisi-Kisi {meta.mataPelajaran}.
           </p>
         </div>
 
@@ -245,28 +280,37 @@ export const OfficialExamView: React.FC<OfficialExamViewProps> = ({
           <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 sm:p-4">
             <div className="text-xs text-slate-500">Alokasi Waktu</div>
             <div className="mt-1 font-mono text-lg font-bold tabular-nums text-slate-900 sm:text-xl">
-              {KISI_KISI_META.alokasiWaktuMenit} Menit
+              {meta.alokasiWaktuMenit} Menit
             </div>
           </div>
           <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 sm:p-4">
             <div className="text-xs text-slate-500">Jumlah Butir</div>
             <div className="mt-1 font-mono text-lg font-bold tabular-nums text-slate-900 sm:text-xl">
-              {KISI_KISI_META.jumlahSoal} Soal
+              {meta.jumlahSoal} Soal
             </div>
           </div>
           <div className="col-span-2 rounded-xl border border-slate-200 bg-slate-50 p-3.5 sm:col-span-1 sm:p-4">
             <div className="text-xs text-slate-500">Komposisi Bentuk Soal</div>
             <div className="mt-1 text-sm font-semibold text-slate-900">
-              20 PG · 10 B/S · 10 PG Kompleks
+              {subject === 'sejarah' ? '40 Pilihan Ganda' : '20 PG · 10 B/S · 10 PG Kompleks'}
             </div>
           </div>
         </div>
 
         <div className="mt-5 space-y-2 rounded-xl border border-slate-200 p-4 text-sm text-slate-700">
           <div className="font-semibold text-slate-900">Petunjuk Pengerjaan:</div>
-          <p>1. Nomor 1–20 adalah Pilihan Ganda (pilih satu jawaban paling tepat).</p>
-          <p>2. Nomor 21–30 adalah Benar / Salah (evaluasi kesesuaian pernyataan).</p>
-          <p>3. Nomor 31–40 adalah Pilihan Ganda Kompleks (centang semua pernyataan yang benar).</p>
+          {subject === 'sejarah' ? (
+            <>
+              <p>1. Nomor 1–40 disusun tepat sesuai urutan indikator kisi-kisi Sejarah (konsep sejarah, penelitian, Hindu-Buddha, hingga Majapahit &amp; Candra Sengkala).</p>
+              <p>2. Pilih satu jawaban paling tepat pada setiap soal, atau tandai soal yang ingin ditinjau kembali.</p>
+            </>
+          ) : (
+            <>
+              <p>1. Nomor 1–20 adalah Pilihan Ganda (pilih satu jawaban paling tepat).</p>
+              <p>2. Nomor 21–30 adalah Benar / Salah (evaluasi kesesuaian pernyataan).</p>
+              <p>3. Nomor 31–40 adalah Pilihan Ganda Kompleks (centang semua pernyataan yang benar).</p>
+            </>
+          )}
         </div>
 
         <div className="mt-6">
@@ -284,30 +328,49 @@ export const OfficialExamView: React.FC<OfficialExamViewProps> = ({
   }
 
   if (status === 'submitted') {
-    const correctCount = EXAM_QUESTIONS.filter((q) =>
+    const correctCount = questions.filter((q) =>
       areExactEqual(answers[q.id], q.correctAnswers)
     ).length;
-    const score100 = Math.round((correctCount / EXAM_QUESTIONS.length) * 100);
+    const score100 = Math.round((correctCount / questions.length) * 100);
 
-    const byType = [
-      {
-        label: 'Pilihan Ganda (1–20)',
-        total: 20,
-        correct: EXAM_QUESTIONS.slice(0, 20).filter((q) => areExactEqual(answers[q.id], q.correctAnswers)).length,
-      },
-      {
-        label: 'Benar / Salah (21–30)',
-        total: 10,
-        correct: EXAM_QUESTIONS.slice(20, 30).filter((q) => areExactEqual(answers[q.id], q.correctAnswers)).length,
-      },
-      {
-        label: 'PG Kompleks (31–40)',
-        total: 10,
-        correct: EXAM_QUESTIONS.slice(30, 40).filter((q) => areExactEqual(answers[q.id], q.correctAnswers)).length,
-      },
-    ];
+    const byType =
+      subject === 'pjok'
+        ? [
+            {
+              label: 'Pilihan Ganda (1–20)',
+              total: 20,
+              correct: questions.slice(0, 20).filter((q) => areExactEqual(answers[q.id], q.correctAnswers)).length,
+            },
+            {
+              label: 'Benar / Salah (21–30)',
+              total: 10,
+              correct: questions.slice(20, 30).filter((q) => areExactEqual(answers[q.id], q.correctAnswers)).length,
+            },
+            {
+              label: 'PG Kompleks (31–40)',
+              total: 10,
+              correct: questions.slice(30, 40).filter((q) => areExactEqual(answers[q.id], q.correctAnswers)).length,
+            },
+          ]
+        : [
+            {
+              label: 'Konsep & Berpikir Sejarah (1–11)',
+              total: 11,
+              correct: questions.slice(0, 11).filter((q) => areExactEqual(answers[q.id], q.correctAnswers)).length,
+            },
+            {
+              label: 'Penelitian & Historiografi (12–17)',
+              total: 6,
+              correct: questions.slice(11, 17).filter((q) => areExactEqual(answers[q.id], q.correctAnswers)).length,
+            },
+            {
+              label: 'Hindu-Buddha & Kerajaan (18–40)',
+              total: 23,
+              correct: questions.slice(17, 40).filter((q) => areExactEqual(answers[q.id], q.correctAnswers)).length,
+            },
+          ];
 
-    const topics: TopicDomain[] = ['kebugaran', 'kesehatan', 'atletik', 'basket', 'voli'];
+    const topics = Object.keys(topicLabels);
 
     return (
       <div className="space-y-6">
@@ -315,7 +378,7 @@ export const OfficialExamView: React.FC<OfficialExamViewProps> = ({
           <div className="flex flex-col gap-5 md:flex-row md:items-center md:justify-between">
             <div>
               <div className="text-xs font-medium text-slate-500">
-                Laporan Hasil Simulasi Ujian PJOK Kelas X/E
+                Laporan Hasil Simulasi Ujian {meta.mataPelajaran} Kelas X/E
               </div>
               <h2 className="mt-1 font-display text-2xl font-bold text-slate-900 sm:text-3xl">
                 Nilai Akhir: <span className="font-mono tabular-nums text-sky-600">{score100}</span> / 100
@@ -349,11 +412,11 @@ export const OfficialExamView: React.FC<OfficialExamViewProps> = ({
 
           <div className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-5">
             {topics.map((t) => {
-              const subset = EXAM_QUESTIONS.filter((q) => q.topic === t);
+              const subset = questions.filter((q) => q.topic === t);
               const ok = subset.filter((q) => areExactEqual(answers[q.id], q.correctAnswers)).length;
               return (
                 <div key={t} className="rounded-xl border border-slate-200 p-3">
-                  <div className="truncate text-xs text-slate-500">{TOPIC_LABELS[t]}</div>
+                  <div className="truncate text-xs text-slate-500">{topicLabels[t]}</div>
                   <div className="mt-1 font-mono text-sm font-bold tabular-nums text-slate-900">
                     {ok}/{subset.length} Benar
                   </div>
@@ -367,7 +430,7 @@ export const OfficialExamView: React.FC<OfficialExamViewProps> = ({
           <h3 className="font-display text-lg font-bold text-slate-900">
             Pembahasan Lengkap 40 Soal Sesuai Kisi-Kisi
           </h3>
-          {EXAM_QUESTIONS.map((q) => {
+          {questions.map((q) => {
             const chosen = answers[q.id] || [];
             const isCorrect = areExactEqual(chosen, q.correctAnswers);
             return (
@@ -427,7 +490,6 @@ export const OfficialExamView: React.FC<OfficialExamViewProps> = ({
     );
   }
 
-  // Running Exam View
   const chosenForCurrent = answers[currentQuestion.id] || [];
   const isFlagged = flagged.includes(currentQuestion.id);
   const typeTag =
@@ -439,9 +501,7 @@ export const OfficialExamView: React.FC<OfficialExamViewProps> = ({
 
   return (
     <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 items-start">
-      {/* Main Question Stage */}
       <div className="lg:col-span-8 rounded-2xl border border-slate-200 bg-white p-4 sm:p-8">
-        {/* Top Metadata & Timer */}
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3.5">
           <div className="text-xs font-medium text-slate-500">
             Soal <span className="font-mono font-bold tabular-nums text-slate-900">{currentQuestion.id}/40</span> · {typeTag} · {currentQuestion.cognitiveLevel}
@@ -468,7 +528,6 @@ export const OfficialExamView: React.FC<OfficialExamViewProps> = ({
           </div>
         </div>
 
-        {/* Question Prompt */}
         <div className="mt-4 space-y-3.5">
           <div className="text-xs leading-relaxed text-slate-500">
             Indikator Kisi-Kisi: {currentQuestion.indicator}
@@ -480,7 +539,6 @@ export const OfficialExamView: React.FC<OfficialExamViewProps> = ({
           {currentQuestion.visualAid === 'start_medium' && <StartMediumDiagram />}
         </div>
 
-        {/* Tactile Answer Options */}
         <div className="mt-5 space-y-2.5">
           {currentQuestion.options.map((opt, idx) => {
             const selected = chosenForCurrent.includes(idx);
@@ -512,7 +570,6 @@ export const OfficialExamView: React.FC<OfficialExamViewProps> = ({
           })}
         </div>
 
-        {/* Bottom Ergonomic Thumb Action Bar */}
         <div className="mt-6 flex items-center justify-between gap-2 border-t border-slate-100 pt-4">
           <button
             type="button"
@@ -523,7 +580,6 @@ export const OfficialExamView: React.FC<OfficialExamViewProps> = ({
             Sebelumnya
           </button>
 
-          {/* Mobile Sheet Trigger */}
           <button
             type="button"
             onClick={() => setShowMobileSheet(true)}
@@ -533,10 +589,10 @@ export const OfficialExamView: React.FC<OfficialExamViewProps> = ({
             <span className="font-mono tabular-nums">{answeredCount}/40</span>
           </button>
 
-          {currentIdx < EXAM_QUESTIONS.length - 1 ? (
+          {currentIdx < questions.length - 1 ? (
             <button
               type="button"
-              onClick={() => setCurrentIdx((i) => Math.min(EXAM_QUESTIONS.length - 1, i + 1))}
+              onClick={() => setCurrentIdx((i) => Math.min(questions.length - 1, i + 1))}
               className="min-h-[48px] rounded-xl bg-slate-900 px-5 py-2 text-xs font-semibold text-white hover:bg-slate-800 active:scale-[0.98] sm:text-sm whitespace-nowrap shrink-0"
             >
               Berikutnya
@@ -553,7 +609,6 @@ export const OfficialExamView: React.FC<OfficialExamViewProps> = ({
         </div>
       </div>
 
-      {/* Desktop Navigator Palette (1–40) */}
       <aside className="hidden lg:block lg:col-span-4 space-y-5 rounded-2xl border border-slate-200 bg-white p-5">
         <div className="flex items-center justify-between border-b border-slate-100 pb-3">
           <div>
@@ -574,7 +629,6 @@ export const OfficialExamView: React.FC<OfficialExamViewProps> = ({
         {renderNumberGroups(() => {})}
       </aside>
 
-      {/* Mobile Bottom Sheet for Question Palette */}
       {showMobileSheet && (
         <div
           className="fixed inset-0 z-50 flex items-end bg-slate-950/50 backdrop-blur-xs lg:hidden"
@@ -617,7 +671,6 @@ export const OfficialExamView: React.FC<OfficialExamViewProps> = ({
         </div>
       )}
 
-      {/* Confirmation Dialog */}
       {showConfirmModal && (
         <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/50 p-0 sm:items-center sm:p-4">
           <div className="w-full rounded-t-3xl border border-slate-200 bg-white p-6 shadow-xl sm:max-w-md sm:rounded-2xl">

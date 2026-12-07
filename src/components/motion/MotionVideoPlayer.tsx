@@ -12,7 +12,8 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import { MOTION_CHAPTERS, MotionChapter } from '../../data/motionChapters';
+import { MOTION_CHAPTERS } from '../../data/motionChapters';
+import { SEJARAH_CHAPTERS } from '../../data/sejarahChapters';
 import {
   estimateSpeechDurationSec,
   soundFx,
@@ -21,11 +22,15 @@ import {
 } from '../../utils/soundFx';
 import { MotionStageCanvas } from './MotionStageCanvas';
 import { ChapterVisuals } from './ChapterVisuals';
+import { SejarahVisuals } from './SejarahVisuals';
+
+export type SubjectId = 'pjok' | 'sejarah';
 
 interface MotionVideoPlayerProps {
+  subject: SubjectId;
   activeChapterIndex: number;
   onChapterChange: (index: number) => void;
-  onPracticeChapter: (topic: MotionChapter['topic']) => void;
+  onPracticeChapter: (topic: string) => void;
   onJumpToQuestion: (questionId: number) => void;
 }
 
@@ -53,11 +58,14 @@ function segmentNarration(text: string): SentenceSegment[] {
 }
 
 export const MotionVideoPlayer: React.FC<MotionVideoPlayerProps> = ({
+  subject,
   activeChapterIndex,
   onChapterChange,
   onPracticeChapter,
   onJumpToQuestion,
 }) => {
+  const chapters = subject === 'sejarah' ? SEJARAH_CHAPTERS : MOTION_CHAPTERS;
+
   const [beatIndex, setBeatIndex] = useState(0);
   const [beatElapsed, setBeatElapsed] = useState(0);
   const [speechCharIndex, setSpeechCharIndex] = useState<number | null>(null);
@@ -72,18 +80,17 @@ export const MotionVideoPlayer: React.FC<MotionVideoPlayerProps> = ({
   const speechStateRef = useRef<'speaking' | 'finished' | 'unavailable'>('unavailable');
   const advanceTimeoutRef = useRef<number | null>(null);
 
-  const chapter = MOTION_CHAPTERS[activeChapterIndex] || MOTION_CHAPTERS[0];
+  const safeChapterIndex = Math.min(activeChapterIndex, chapters.length - 1);
+  const chapter = chapters[safeChapterIndex] || chapters[0];
   const beat = chapter.beats[beatIndex] || chapter.beats[0];
 
   const sentenceSegments = useMemo(() => segmentNarration(beat.narration), [beat.narration]);
 
-  // Realistic duration based on Indonesian speech speed so scrubber and muted mode match voiceover length
   const effectiveBeatDuration = useMemo(
     () => Math.max(beat.durationSec, estimateSpeechDurationSec(beat.narration, speed)),
     [beat.durationSec, beat.narration, speed]
   );
 
-  // Synchronize active subtitle sentence using real speech boundary charIndex when available, else elapsed progress
   const activeSentenceIdx = useMemo(() => {
     if (sentenceSegments.length <= 1) return 0;
     if (speechCharIndex !== null) {
@@ -108,7 +115,7 @@ export const MotionVideoPlayer: React.FC<MotionVideoPlayerProps> = ({
       durationSec: number;
       title: string;
     }> = [];
-    MOTION_CHAPTERS.forEach((ch, cIdx) => {
+    chapters.forEach((ch, cIdx) => {
       ch.beats.forEach((b, bIdx) => {
         const dur = Math.max(b.durationSec, estimateSpeechDurationSec(b.narration, speed));
         list.push({
@@ -122,37 +129,41 @@ export const MotionVideoPlayer: React.FC<MotionVideoPlayerProps> = ({
       });
     });
     return { items: list, totalSec: acc };
-  }, [speed]);
+  }, [chapters, speed]);
 
   const currentGlobalElapsed = useMemo(() => {
     const match = flatBeats.items.find(
-      (item) => item.chapterIdx === activeChapterIndex && item.beatIdx === beatIndex
+      (item) => item.chapterIdx === safeChapterIndex && item.beatIdx === beatIndex
     );
     return (match ? match.startSec : 0) + beatElapsed;
-  }, [flatBeats, activeChapterIndex, beatIndex, beatElapsed]);
+  }, [flatBeats, safeChapterIndex, beatIndex, beatElapsed]);
 
   const advanceToNextBeat = useCallback(() => {
     if (beatIndex + 1 < chapter.beats.length) {
       setBeatIndex((b) => b + 1);
       setBeatElapsed(0);
       setSpeechCharIndex(null);
-    } else if (activeChapterIndex + 1 < MOTION_CHAPTERS.length) {
-      onChapterChange(activeChapterIndex + 1);
+    } else if (safeChapterIndex + 1 < chapters.length) {
+      onChapterChange(safeChapterIndex + 1);
       setBeatIndex(0);
       setBeatElapsed(0);
       setSpeechCharIndex(null);
     } else {
       setIsPlaying(false);
     }
-  }, [beatIndex, chapter.beats.length, activeChapterIndex, onChapterChange]);
+  }, [beatIndex, chapter.beats.length, safeChapterIndex, chapters.length, onChapterChange]);
 
+  // Reset when subject or chapter changes
   useEffect(() => {
     setBeatIndex(0);
     setBeatElapsed(0);
     setSpeechCharIndex(null);
-  }, [activeChapterIndex]);
+  }, [subject, safeChapterIndex]);
 
-  // Trigger SFX & Narrator with completion listener so speech is NEVER cut off mid-sentence
+  useEffect(() => {
+    setIsPlaying(false);
+  }, [subject]);
+
   useEffect(() => {
     soundFx.enabled = sfxEnabled;
     if (advanceTimeoutRef.current) {
@@ -172,7 +183,6 @@ export const MotionVideoPlayer: React.FC<MotionVideoPlayerProps> = ({
           },
           onEnd: () => {
             speechStateRef.current = 'finished';
-            // Hold briefly (650ms) after the narrator finishes the final word, then advance smoothly
             advanceTimeoutRef.current = window.setTimeout(() => {
               advanceToNextBeat();
             }, 650);
@@ -197,23 +207,19 @@ export const MotionVideoPlayer: React.FC<MotionVideoPlayerProps> = ({
       }
       stopNarration();
     };
-  }, [activeChapterIndex, beatIndex, isPlaying, voiceEnabled, speed, sfxEnabled, beat.narration, advanceToNextBeat]);
+  }, [subject, safeChapterIndex, beatIndex, isPlaying, voiceEnabled, speed, sfxEnabled, beat.narration, advanceToNextBeat]);
 
-  // Playback progress timer
   useEffect(() => {
     if (!isPlaying) return;
     const interval = window.setInterval(() => {
       setBeatElapsed((prev) => {
         const next = prev + 0.1 * speed;
-        // While narrator is actively speaking, NEVER force-advance; cap progress just shy of end until onEnd fires!
         if (voiceEnabled && speechStateRef.current === 'speaking') {
           return Math.min(next, Math.max(effectiveBeatDuration - 0.5, 0.5));
         }
-        // If narrator already finished and scheduled advance, keep capped cleanly
         if (voiceEnabled && speechStateRef.current === 'finished') {
           return effectiveBeatDuration;
         }
-        // Fallback when voiceover is muted or unavailable in browser
         if (next >= effectiveBeatDuration) {
           advanceToNextBeat();
           return 0;
@@ -224,7 +230,6 @@ export const MotionVideoPlayer: React.FC<MotionVideoPlayerProps> = ({
     return () => window.clearInterval(interval);
   }, [isPlaying, speed, effectiveBeatDuration, voiceEnabled, advanceToNextBeat]);
 
-  // Lock body scroll & handle Escape key in fullscreen mode
   useEffect(() => {
     if (!isFullscreen) return;
     const prevOverflow = document.body.style.overflow;
@@ -279,7 +284,7 @@ export const MotionVideoPlayer: React.FC<MotionVideoPlayerProps> = ({
       ) || flatBeats.items[flatBeats.items.length - 1];
 
     if (found) {
-      if (found.chapterIdx !== activeChapterIndex) {
+      if (found.chapterIdx !== safeChapterIndex) {
         onChapterChange(found.chapterIdx);
       }
       setBeatIndex(found.beatIdx);
@@ -293,9 +298,9 @@ export const MotionVideoPlayer: React.FC<MotionVideoPlayerProps> = ({
     if (beatIndex > 0) {
       setBeatIndex(beatIndex - 1);
       setBeatElapsed(0);
-    } else if (activeChapterIndex > 0) {
-      const prevCh = MOTION_CHAPTERS[activeChapterIndex - 1];
-      onChapterChange(activeChapterIndex - 1);
+    } else if (safeChapterIndex > 0) {
+      const prevCh = chapters[safeChapterIndex - 1];
+      onChapterChange(safeChapterIndex - 1);
       setBeatIndex(prevCh.beats.length - 1);
       setBeatElapsed(0);
     }
@@ -306,8 +311,8 @@ export const MotionVideoPlayer: React.FC<MotionVideoPlayerProps> = ({
     if (beatIndex + 1 < chapter.beats.length) {
       setBeatIndex(beatIndex + 1);
       setBeatElapsed(0);
-    } else if (activeChapterIndex + 1 < MOTION_CHAPTERS.length) {
-      onChapterChange(activeChapterIndex + 1);
+    } else if (safeChapterIndex + 1 < chapters.length) {
+      onChapterChange(safeChapterIndex + 1);
       setBeatIndex(0);
       setBeatElapsed(0);
     }
@@ -338,8 +343,8 @@ export const MotionVideoPlayer: React.FC<MotionVideoPlayerProps> = ({
     <div className="space-y-4 sm:space-y-6">
       {/* Horizontal Swipeable Chapter Rail */}
       <div className="flex items-center gap-2 overflow-x-auto no-scrollbar snap-x snap-mandatory rounded-2xl border border-slate-200 bg-white p-1.5 md:flex-wrap">
-        {MOTION_CHAPTERS.map((ch, idx) => {
-          const active = idx === activeChapterIndex;
+        {chapters.map((ch, idx) => {
+          const active = idx === safeChapterIndex;
           return (
             <button
               key={ch.id}
@@ -365,7 +370,6 @@ export const MotionVideoPlayer: React.FC<MotionVideoPlayerProps> = ({
 
       {/* Responsive Layout */}
       <div className="grid grid-cols-1 gap-4 sm:gap-6 lg:grid-cols-12 items-start">
-        {/* Video Stage & Controls — Zero-scroll 100dvh flex layout in Fullscreen */}
         <div
           ref={stageWrapperRef}
           className={
@@ -386,7 +390,7 @@ export const MotionVideoPlayer: React.FC<MotionVideoPlayerProps> = ({
               accentColor={chapter.accentColor}
               isPlaying={isPlaying}
               speed={speed}
-              chapterIndex={activeChapterIndex}
+              chapterIndex={safeChapterIndex}
             />
 
             {/* Top Stage Bar */}
@@ -450,7 +454,7 @@ export const MotionVideoPlayer: React.FC<MotionVideoPlayerProps> = ({
                     : 'mt-2 grid grid-cols-1 items-center gap-3.5 md:mt-3 md:h-[calc(100%-2.75rem)] md:grid-cols-12 md:gap-5'
                 }`}
               >
-                <div className={`shrink-0 space-y-1.5 md:col-span-5 md:space-y-3`}>
+                <div className="shrink-0 space-y-1.5 md:col-span-5 md:space-y-3">
                   <motion.h2
                     initial={{ opacity: 0, x: -10 }}
                     animate={{ opacity: 1, x: 0 }}
@@ -474,7 +478,6 @@ export const MotionVideoPlayer: React.FC<MotionVideoPlayerProps> = ({
                     {beat.highlightFormulaOrRule}
                   </motion.div>
 
-                  {/* Equalizer hidden on narrow phone fullscreen to preserve maximum visual room */}
                   <div className={`items-center gap-2 ${isFullscreen ? 'hidden md:flex' : 'flex'}`}>
                     <div className="flex h-4 items-end gap-0.5" aria-hidden="true">
                       {[0, 1, 2, 3, 4].map((bar) => (
@@ -502,13 +505,16 @@ export const MotionVideoPlayer: React.FC<MotionVideoPlayerProps> = ({
                   </div>
                 </div>
 
-                {/* Visual container scales down cleanly on small phone fullscreen with flex-1 min-h-0 */}
                 <div
                   className={`flex items-center justify-center overflow-hidden rounded-xl border border-slate-800/80 bg-slate-900/65 p-1.5 sm:p-2 md:col-span-7 ${
                     isFullscreen ? 'flex-1 min-h-0 w-full md:h-full' : 'h-[215px] sm:h-[240px] md:h-full'
                   }`}
                 >
-                  <ChapterVisuals beatId={beat.id} isPlaying={isPlaying} speed={speed} />
+                  {subject === 'sejarah' ? (
+                    <SejarahVisuals beatId={beat.id} isPlaying={isPlaying} speed={speed} />
+                  ) : (
+                    <ChapterVisuals beatId={beat.id} isPlaying={isPlaying} speed={speed} />
+                  )}
                 </div>
               </motion.div>
             </AnimatePresence>
@@ -542,7 +548,7 @@ export const MotionVideoPlayer: React.FC<MotionVideoPlayerProps> = ({
             </div>
           )}
 
-          {/* Compact Single-Row Transport Bar in Mobile Fullscreen */}
+          {/* Compact Single-Row Transport Bar */}
           <div className="shrink-0 border-t border-slate-800 bg-slate-900 px-3 py-2.5 text-slate-200 sm:px-4 sm:py-3">
             <div className="mb-2 flex items-center gap-2.5 sm:gap-3">
               <span className="font-mono text-[11px] tabular-nums text-slate-400 sm:text-xs">
@@ -659,7 +665,7 @@ export const MotionVideoPlayer: React.FC<MotionVideoPlayerProps> = ({
         <aside className="lg:col-span-4 space-y-4 rounded-2xl border border-slate-200 bg-white p-5">
           <div>
             <div className="text-xs font-medium text-slate-500">
-              Bab {activeChapterIndex + 1} dari {MOTION_CHAPTERS.length} · Format Interaktif Non-MP4
+              Bab {safeChapterIndex + 1} dari {chapters.length} · {subject === 'sejarah' ? 'Sejarah' : 'PJOK'}
             </div>
             <h3 className="mt-1 font-display text-lg font-bold text-slate-900">{chapter.title}</h3>
             <p className="mt-1.5 text-sm leading-relaxed text-slate-600">{chapter.summary}</p>

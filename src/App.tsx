@@ -5,8 +5,9 @@ import {
   ListChecks,
   Zap,
 } from 'lucide-react';
-import { KISI_KISI_META, TopicDomain } from './data/pjokData';
-import { MotionVideoPlayer } from './components/motion/MotionVideoPlayer';
+import { KISI_KISI_META } from './data/pjokData';
+import { SEJARAH_META } from './data/sejarahData';
+import { MotionVideoPlayer, SubjectId } from './components/motion/MotionVideoPlayer';
 import { QuickQuizView } from './components/assessment/QuickQuizView';
 import { OfficialExamView } from './components/assessment/OfficialExamView';
 import { KisiKisiView } from './components/blueprint/KisiKisiView';
@@ -14,10 +15,22 @@ import { KisiKisiView } from './components/blueprint/KisiKisiView';
 type AppTab = 'video' | 'quiz' | 'exam' | 'blueprint';
 
 export default function App() {
+  const [subject, setSubject] = useState<SubjectId>('sejarah');
   const [activeTab, setActiveTab] = useState<AppTab>('video');
   const [videoChapterIdx, setVideoChapterIdx] = useState<number>(0);
-  const [quizTopic, setQuizTopic] = useState<TopicDomain | 'all'>('all');
+  const [quizTopic, setQuizTopic] = useState<string>('all');
   const [examJumpQuestionId, setExamJumpQuestionId] = useState<number | null>(null);
+
+  const activeMeta = subject === 'sejarah' ? SEJARAH_META : KISI_KISI_META;
+  const subjectName = subject === 'sejarah' ? 'Sejarah' : 'PJOK';
+
+  const handleSubjectChange = (nextSubject: SubjectId) => {
+    if (nextSubject === subject) return;
+    setSubject(nextSubject);
+    setVideoChapterIdx(0);
+    setQuizTopic('all');
+    setExamJumpQuestionId(null);
+  };
 
   const handleOpenVideoChapter = (chapterIndex: number) => {
     setVideoChapterIdx(chapterIndex);
@@ -25,7 +38,7 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const handlePracticeChapter = (topic: TopicDomain | 'strategi') => {
+  const handlePracticeChapter = (topic: string) => {
     setQuizTopic(topic === 'strategi' ? 'all' : topic);
     setActiveTab('quiz');
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -55,7 +68,7 @@ export default function App() {
             onClick={() => setActiveTab('video')}
             className="font-display text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0"
           >
-            PJOK Studio
+            Studio Kelas X
           </button>
 
           {/* Zone 2: 4 single-line text nav links (Desktop) */}
@@ -94,30 +107,71 @@ export default function App() {
 
       {/* Main Workspace (Extra bottom padding on mobile so fixed bottom tab bar never covers content) */}
       <main className="mx-auto w-full max-w-7xl flex-1 px-3.5 pt-4 pb-24 sm:px-6 sm:pt-6 md:pb-8">
-        <section className="mb-4 sm:mb-6">
-          <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500 sm:gap-2 sm:text-xs">
-            <span>{KISI_KISI_META.jenisSekolah}</span>
-            <span aria-hidden="true">·</span>
-            <span>{KISI_KISI_META.kurikulum}</span>
-            <span aria-hidden="true">·</span>
-            <span>Kelas {KISI_KISI_META.kelasFase}</span>
-            <span aria-hidden="true">·</span>
-            <span>TP {KISI_KISI_META.tahunPelajaran}</span>
+        <section className="mb-4 flex flex-col gap-3 sm:mb-6 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500 sm:gap-2 sm:text-xs">
+              <span>{activeMeta.jenisSekolah}</span>
+              <span aria-hidden="true">·</span>
+              <span>{activeMeta.kurikulum}</span>
+              <span aria-hidden="true">·</span>
+              <span>Kelas {activeMeta.kelasFase}</span>
+              <span aria-hidden="true">·</span>
+              <span>TP {activeMeta.tahunPelajaran}</span>
+            </div>
+
+            <h1
+              className="mt-1 font-display text-xl font-bold tracking-tight text-slate-900 sm:text-3xl"
+              style={{ textWrap: 'balance' }}
+            >
+              {activeTab === 'video' && `Motion Graphic Materi ${subjectName} Interaktif`}
+              {activeTab === 'quiz' && `Kuis Cepat ${subjectName} Per Indikator`}
+              {activeTab === 'exam' && `Simulasi Ujian ${subjectName} 40 Soal`}
+              {activeTab === 'blueprint' && `Pemetaan Kisi-Kisi Soal ${subjectName}`}
+            </h1>
           </div>
 
-          <h1
-            className="mt-1 font-display text-xl font-bold tracking-tight text-slate-900 sm:text-3xl"
-            style={{ textWrap: 'balance' }}
+          {/* Subject Segmented Switcher */}
+          <div
+            role="group"
+            aria-label="Pilih mata pelajaran"
+            className="inline-flex w-full shrink-0 items-center rounded-xl border border-slate-200 bg-white p-1 shadow-xs sm:w-auto"
           >
-            {activeTab === 'video' && 'Motion Graphic Materi PJOK Interaktif'}
-            {activeTab === 'quiz' && 'Kuis Cepat & Latihan Per Indikator'}
-            {activeTab === 'exam' && 'Simulasi Ujian 40 Soal Sesuai Kisi-Kisi'}
-            {activeTab === 'blueprint' && 'Pemetaan Kisi-Kisi Penulisan Soal'}
-          </h1>
+            {(
+              [
+                { id: 'sejarah', label: 'Sejarah', sub: '40 Kisi-Kisi' },
+                { id: 'pjok', label: 'PJOK', sub: '40 Kisi-Kisi' },
+              ] as const
+            ).map((item) => {
+              const selected = subject === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => handleSubjectChange(item.id)}
+                  aria-pressed={selected}
+                  className={`flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-all active:scale-[0.98] sm:flex-initial ${
+                    selected
+                      ? 'bg-slate-900 text-white shadow-xs'
+                      : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                  }`}
+                >
+                  <span>{item.label}</span>
+                  <span
+                    className={`text-[10px] font-medium ${
+                      selected ? 'text-slate-300' : 'text-slate-400'
+                    }`}
+                  >
+                    {item.sub}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
         </section>
 
         {activeTab === 'video' && (
           <MotionVideoPlayer
+            subject={subject}
             activeChapterIndex={videoChapterIdx}
             onChapterChange={setVideoChapterIdx}
             onPracticeChapter={handlePracticeChapter}
@@ -127,7 +181,8 @@ export default function App() {
 
         {activeTab === 'quiz' && (
           <QuickQuizView
-            key={quizTopic}
+            key={`${subject}-${quizTopic}`}
+            subject={subject}
             initialTopic={quizTopic}
             onOpenVideoChapter={handleOpenVideoChapter}
           />
@@ -135,6 +190,8 @@ export default function App() {
 
         {activeTab === 'exam' && (
           <OfficialExamView
+            key={subject}
+            subject={subject}
             initialQuestionId={examJumpQuestionId}
             onClearInitialQuestion={() => setExamJumpQuestionId(null)}
             onOpenVideoChapter={handleOpenVideoChapter}
@@ -143,6 +200,8 @@ export default function App() {
 
         {activeTab === 'blueprint' && (
           <KisiKisiView
+            key={subject}
+            subject={subject}
             onOpenVideoChapter={handleOpenVideoChapter}
             onOpenQuestion={handleJumpToQuestion}
           />
@@ -153,10 +212,10 @@ export default function App() {
       <footer className="hidden md:block border-t border-slate-200 bg-white">
         <div className="mx-auto flex max-w-7xl flex-col gap-2 px-4 py-4 text-xs text-slate-500 sm:flex-row sm:items-center sm:justify-between sm:px-6">
           <div>
-            {KISI_KISI_META.mataPelajaran} · Kelas {KISI_KISI_META.kelasFase} · {KISI_KISI_META.jumlahSoal} Soal ({KISI_KISI_META.alokasiWaktuMenit} Menit)
+            {activeMeta.mataPelajaran} · Kelas {activeMeta.kelasFase} · {activeMeta.jumlahSoal} Soal ({activeMeta.alokasiWaktuMenit} Menit)
           </div>
           <div>
-            Disusun sesuai Pemetaan &amp; Kisi-Kisi PJOK ({KISI_KISI_META.tanggalDokumen})
+            Disusun sesuai Pemetaan &amp; Kisi-Kisi {subjectName} ({activeMeta.tanggalDokumen})
           </div>
         </div>
       </footer>

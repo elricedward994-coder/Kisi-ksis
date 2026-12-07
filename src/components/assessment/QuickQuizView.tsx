@@ -2,17 +2,36 @@ import React, { useMemo, useState } from 'react';
 import { CheckCircle2, PlayCircle, RotateCcw, XCircle } from 'lucide-react';
 import {
   EXAM_QUESTIONS,
-  ExamQuestion,
   QuestionType,
   TOPIC_LABELS,
-  TopicDomain,
 } from '../../data/pjokData';
+import {
+  SEJARAH_QUESTIONS,
+  SEJARAH_TOPIC_LABELS,
+} from '../../data/sejarahData';
 import { ChestPassDiagram, StartMediumDiagram } from '../diagrams/QuestionDiagrams';
 import { soundFx } from '../../utils/soundFx';
+import { SubjectId } from '../motion/MotionVideoPlayer';
 
 interface QuickQuizViewProps {
-  initialTopic?: TopicDomain | 'all';
+  subject: SubjectId;
+  initialTopic?: string;
   onOpenVideoChapter: (chapterIndex: number) => void;
+}
+
+interface GenericQuestion {
+  id: number;
+  type: QuestionType;
+  topic: string;
+  topicLabel: string;
+  cognitiveLevel: string;
+  indicator: string;
+  chapterIndex: number;
+  prompt: string;
+  visualAid?: 'chest_pass' | 'start_medium' | 'imt_formula';
+  options: string[];
+  correctAnswers: number[];
+  explanation: string;
 }
 
 const OPTION_LETTERS = ['A', 'B', 'C', 'D', 'E'];
@@ -25,10 +44,14 @@ function areArraysEqual(a: number[], b: number[]): boolean {
 }
 
 export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
+  subject,
   initialTopic = 'all',
   onOpenVideoChapter,
 }) => {
-  const [selectedTopic, setSelectedTopic] = useState<TopicDomain | 'all'>(initialTopic);
+  const allQuestions: GenericQuestion[] = subject === 'sejarah' ? SEJARAH_QUESTIONS : EXAM_QUESTIONS;
+  const topicLabels: Record<string, string> = subject === 'sejarah' ? SEJARAH_TOPIC_LABELS : TOPIC_LABELS;
+
+  const [selectedTopic, setSelectedTopic] = useState<string>(initialTopic);
   const [selectedType, setSelectedType] = useState<QuestionType | 'all'>('all');
   const [questionCount, setQuestionCount] = useState<number>(10);
   const [started, setStarted] = useState(false);
@@ -36,16 +59,16 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
   const [currentIdx, setCurrentIdx] = useState(0);
   const [selectedAnswers, setSelectedAnswers] = useState<number[]>([]);
   const [checked, setChecked] = useState(false);
-  const [history, setHistory] = useState<Array<{ question: ExamQuestion; chosen: number[]; isCorrect: boolean }>>([]);
+  const [history, setHistory] = useState<Array<{ question: GenericQuestion; chosen: number[]; isCorrect: boolean }>>([]);
   const [finished, setFinished] = useState(false);
 
   const filteredPool = useMemo(() => {
-    return EXAM_QUESTIONS.filter((q) => {
+    return allQuestions.filter((q) => {
       if (selectedTopic !== 'all' && q.topic !== selectedTopic) return false;
-      if (selectedType !== 'all' && q.type !== selectedType) return false;
+      if (subject === 'pjok' && selectedType !== 'all' && q.type !== selectedType) return false;
       return true;
     });
-  }, [selectedTopic, selectedType]);
+  }, [allQuestions, selectedTopic, selectedType, subject]);
 
   const quizQuestions = useMemo(() => {
     return filteredPool.slice(0, Math.min(questionCount, filteredPool.length));
@@ -102,11 +125,13 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
       <div className="mx-auto max-w-4xl rounded-2xl border border-slate-200 bg-white p-5 sm:p-8">
         <div className="flex flex-col gap-1.5 border-b border-slate-100 pb-5">
           <div className="text-xs font-medium text-slate-500">
-            Latihan Interaktif · Umpan Balik Langsung &amp; Pembahasan Kisi-Kisi
+            Latihan Interaktif {subject === 'sejarah' ? 'Sejarah' : 'PJOK'} · Umpan Balik Langsung &amp; Pembahasan Kisi-Kisi
           </div>
-          <h2 className="font-display text-xl font-bold text-slate-900 sm:text-2xl">Pengaturan Kuis Cepat</h2>
+          <h2 className="font-display text-xl font-bold text-slate-900 sm:text-2xl">
+            Pengaturan Kuis Cepat {subject === 'sejarah' ? 'Sejarah' : 'PJOK'}
+          </h2>
           <p className="text-sm leading-relaxed text-slate-600">
-            Pilih materi atau bentuk soal dari kisi-kisi PJOK Kelas X/E untuk berlatih secara bertahap sebelum simulasi ujian 40 soal.
+            Pilih materi dari kisi-kisi {subject === 'sejarah' ? 'Sejarah Kelas X/E' : 'PJOK Kelas X/E'} untuk berlatih secara bertahap sebelum simulasi ujian 40 soal.
           </p>
         </div>
 
@@ -125,7 +150,7 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
               >
                 Semua Materi (40 Soal)
               </button>
-              {(Object.keys(TOPIC_LABELS) as TopicDomain[]).map((topicKey) => (
+              {Object.keys(topicLabels).map((topicKey) => (
                 <button
                   key={topicKey}
                   type="button"
@@ -136,36 +161,38 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
                       : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
                   }`}
                 >
-                  {TOPIC_LABELS[topicKey]}
+                  {topicLabels[topicKey]}
                 </button>
               ))}
             </div>
           </div>
 
-          <div>
-            <label className="block text-xs font-semibold text-slate-700">Bentuk Soal</label>
-            <div className="mt-2.5 flex flex-wrap gap-2">
-              {[
-                { id: 'all', label: 'Semua Bentuk' },
-                { id: 'pg', label: 'Pilihan Ganda (1–20)' },
-                { id: 'bs', label: 'Benar / Salah (21–30)' },
-                { id: 'pgk', label: 'PG Kompleks (31–40)' },
-              ].map((t) => (
-                <button
-                  key={t.id}
-                  type="button"
-                  onClick={() => setSelectedType(t.id as QuestionType | 'all')}
-                  className={`min-h-[44px] rounded-xl border px-3.5 py-2 text-xs font-semibold transition-colors active:scale-[0.98] whitespace-nowrap shrink-0 ${
-                    selectedType === t.id
-                      ? 'border-sky-600 bg-sky-600 text-white'
-                      : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-                  }`}
-                >
-                  {t.label}
-                </button>
-              ))}
+          {subject === 'pjok' && (
+            <div>
+              <label className="block text-xs font-semibold text-slate-700">Bentuk Soal</label>
+              <div className="mt-2.5 flex flex-wrap gap-2">
+                {[
+                  { id: 'all', label: 'Semua Bentuk' },
+                  { id: 'pg', label: 'Pilihan Ganda (1–20)' },
+                  { id: 'bs', label: 'Benar / Salah (21–30)' },
+                  { id: 'pgk', label: 'PG Kompleks (31–40)' },
+                ].map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => setSelectedType(t.id as QuestionType | 'all')}
+                    className={`min-h-[44px] rounded-xl border px-3.5 py-2 text-xs font-semibold transition-colors active:scale-[0.98] whitespace-nowrap shrink-0 ${
+                      selectedType === t.id
+                        ? 'border-sky-600 bg-sky-600 text-white'
+                        : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                    }`}
+                  >
+                    {t.label}
+                  </button>
+                ))}
+              </div>
             </div>
-          </div>
+          )}
 
           <div>
             <label className="block text-xs font-semibold text-slate-700">Jumlah Soal Latihan</label>
@@ -214,7 +241,9 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
         <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-8">
           <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
             <div>
-              <div className="text-xs font-medium text-slate-500">Hasil Kuis Cepat PJOK</div>
+              <div className="text-xs font-medium text-slate-500">
+                Hasil Kuis Cepat {subject === 'sejarah' ? 'Sejarah' : 'PJOK'}
+              </div>
               <h2 className="mt-1 font-display text-2xl font-bold text-slate-900">
                 Skor Latihan: <span className="font-mono tabular-nums text-sky-600">{scorePct}%</span>
               </h2>
